@@ -38,10 +38,23 @@ Cluster B composes primitives. None of it has a *learned* prior over what real
 Minecraft builds look like.
 
 **The gap is the intersection: an amortised, text-conditioned generative model in
-native block space.** It is open for one concrete reason — no large paired
-(description, structure) corpus exists. Dream-Cubed showed a 280M model trains fine on
-2M chunks, so compute is not the blocker. **Captions are.** Section 4 is therefore the
-most important part of this document.
+native block space.**
+
+It is open for a concrete reason, and it is worth stating precisely, because the
+imprecise version ("no paired data exists") is false. A large paired corpus *does* exist:
+the `rom1504` PlanetMinecraft index holds **36,290 records, 34,018 with free-text
+descriptions averaging 74.3 words** — an independent check reproduced those three figures
+to the digit. It is not missing. It is **unusable**: PMC's terms prohibit scraping, the
+builds stay copyright of their authors, and the index itself carries no licence.
+
+So the blocker is not capability and not compute — Dream-Cubed trained a 280M model on
+2M chunks — but **lawfully usable captions**. That is a different problem with different
+solutions, and §4 is the most important part of this document because of it.
+
+> Figures attributed to Dream-Cubed (arXiv 2604.22847) throughout this document come
+> from search-result summaries; the paper itself was unreachable under this session's
+> egress policy. The paper and its arXiv ID were confirmed, the numbers were not.
+> Re-check before treating any of them as a design assumption.
 
 ---
 
@@ -168,14 +181,22 @@ machine.
 A 32³ grid at `patch=2` is **4,096 tokens**: ordinary transformer territory, full
 attention affordable (~30% of FLOPs), no sparse or windowed attention machinery needed.
 
-Conditioning follows **PixArt-α**, not DiT, for two documented reasons:
+Conditioning follows **PixArt-α**'s layout, not DiT's, for two reasons:
 
 - **Per-block cross-attention for text.** adaLN modulates every spatial position
-  identically. That is fine for a class label and provably weak for free-form text — it
-  cannot route "a chimney on the left" to the left of the build.
+  identically, so it cannot route "a chimney on the left" to the left of the build.
+  Cross-attention gives each voxel patch its own attention map over the prompt. This is
+  an *architectural* argument (GenTron makes it explicitly); it is a design judgement,
+  not a measured result, and it should be ablated.
 - **adaLN-*single* for scalars.** One shared MLP produces the six modulation vectors;
-  each block owns only a small learned `(6, d)` offset. Per-block adaLN would be ~27% of
-  all parameters.
+  each block owns only a small learned `(6, d)` offset. Per-block adaLN is **27% of
+  parameters** in DiT — that figure is verbatim from PixArt-α and independently checked.
+
+One attribution correction, since it is easy to get backwards: PixArt-α's own stated
+motivation for adaLN-single is that *a class condition is not used at all* in a
+text-to-image model, so those parameters are simply wasted. It is **not** evidence that
+cross-attention beats adaLN for text. Both changes land in the same place here, but only
+the parameter figure is an established number.
 
 Other choices:
 
@@ -244,10 +265,10 @@ layout-level editability.
 | Corpus | Size | Text? | Licence |
 |---|---|---|---|
 | **Vanilla structure files** | **1,491 files → 1,259 usable** | path labels | Mojang assets |
-| 3D-Craft / CraftAssist | ~1,432–2,586 houses | no (1,038 component labels on 2,050) | **CC-BY-NC 4.0** (non-commercial) |
+| 3D-Craft / CraftAssist | ~1,432–2,586 houses | no (1,038 component labels on 2,050) | **CC-BY-NC 4.0** — see note |
 | IGLU (Microsoft) | 8,136 instruction↔structure pairs | **yes** | **MIT** — but an 11×9×11 grid, 6 colours |
 | Minecraft Dialogue Corpus | 150 target structures | yes | same toy grid |
-| Planet Minecraft index | 36,290 builds, 34,018 descriptions (mean 74 words) | **yes** | **ToS prohibits scraping; index unlicensed** |
+| Planet Minecraft index | 36,290 builds, 34,018 descriptions (mean 74.3 words) | **yes** | **ToS prohibits scraping; index unlicensed** |
 | minecraft-schematics.com | ~19,693 | titles only | copyright retained, no API |
 | GrabCraft | ~6,000 | no | ToS forbids redistribution |
 | Dream-Cubed 2M | 2M chunks | no | terrain, not builds |
@@ -255,6 +276,18 @@ layout-level editability.
 Planet Minecraft is the only large corpus with real captions, and it is exactly the one
 that cannot be redistributed. This repository therefore **ships no scraped data** and
 provides no scraper.
+
+Two licensing notes, because both are commonly repeated as fact and neither is settled:
+
+- **3D-Craft/CraftAssist.** The CC-BY-NC 4.0 declaration appears on the *code*
+  (`facebookresearch/VoxelCNN`'s README). No separate licence is stated for the house
+  data itself, so "the dataset is CC-BY-NC" is an inference from the accompanying repo,
+  widely propagated. Treat it as non-commercial and confirm before relying on it.
+- **Planet Minecraft.** The prohibition-on-scraping reading could not be verified against
+  the primary terms text (the site was unreachable under this session's egress policy).
+  It rests on secondary sources. The practical conclusion is unaffected: the builds are
+  copyright their authors and the index carries no licence, so redistribution is not
+  defensible regardless of what the terms say.
 
 ### 4.2 The plan, in the order it pays off
 

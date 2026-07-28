@@ -28,9 +28,14 @@ control but no learned prior** — DreamCraft, T2BM, MC-Bench, and every commerc
 "AI Minecraft builder", all of which have an LLM compose primitives.
 
 The gap is the intersection: an amortised, text-conditioned generative model that has
-actually learned what Minecraft builds look like. It is open because **no large paired
-(description, structure) corpus exists** — not because the compute is unavailable. So
-the data plan here is as much of the design as the model is.
+actually learned what Minecraft builds look like.
+
+It is open for a precise reason. A large paired corpus *does* exist — the PlanetMinecraft
+index holds 36,290 builds, 34,018 with free-text descriptions averaging 74 words. It is
+not missing; it is **unusable**, because the terms prohibit scraping, the builds stay
+copyright their authors, and the index carries no licence. The blocker is not capability
+or compute but **lawfully usable captions**, so the data plan here is as much of the
+design as the model is.
 
 ---
 
@@ -127,7 +132,7 @@ What you can use today:
 | **Procedural grammar** | unlimited | implemented, ~700 samples/s |
 | **Vanilla structures** | 1,259 builds | implemented — `scripts/fetch_vanilla_structures.py` |
 | IGLU (MIT) | 8,136 pairs | plugs into `SchematicDataset` |
-| CraftAssist / 3D-Craft | ~1.4–2.6k houses | **CC-BY-NC 4.0** — non-commercial only |
+| CraftAssist / 3D-Craft | ~1.4–2.6k houses | **CC-BY-NC 4.0** (declared on the code; inferred for the data) |
 | Your own archive | — | point `SchematicDataset` at any directory + `captions.jsonl` |
 
 The vanilla extractor handles a detail that matters: **1,273 of the 1,491 files contain
