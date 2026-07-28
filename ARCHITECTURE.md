@@ -441,26 +441,49 @@ scene completion, which is discriminative. So it had to be measured.
 `scripts/ablate_air_weight.py` trains identical models from identical seeds and
 varies only the weight applied to air targets in the loss:
 
-| | `1.0` (exact ELBO) | `0.3` |
-|---|---|---|
-| `val_solid_acc` | 0.0618 | **0.0945** |
-| sampled `solid_fraction` | 0.041 | **0.2965** |
-| sampled `floating_fraction` | 0.644 | **0.197** |
+| | `1.0` (exact ELBO) | `0.3` | `0.1` | reference |
+|---|---|---|---|---|
+| `val_nelbo` (unreweighted) | **0.755** | 0.831 | 0.995 | — |
+| `val_solid_acc` | 0.062 | 0.095 | **0.304** | — |
+| sampled `solid_fraction` | 0.041 | **0.297** | 0.762 | **0.29** |
+| sampled `floating_fraction` | 0.644 | 0.197 | **0.001** | 0.086 |
+| sampled `n_components` | 49.5 | 64.0 | **5.0** | 2.7 |
 
-The middle row is the striking one. Real builds in this corpus sit at
-`solid_fraction` **0.29**. The unweighted arm generates volumes that are 0.041
-dense — **7× too sparse**, i.e. it is still mostly emitting air after 900 steps.
-Down-weighting air to 0.3 lands at 0.2965, essentially on the reference, and
-cuts floating blocks by 3.3× at the same time.
+The knob sweeps the model between **two opposite failure modes**, and the
+metrics catch both:
+
+- At **1.0** the model under-generates. `solid_fraction` 0.041 against a
+  reference of 0.29 is **7× too sparse** — it is still mostly emitting air after
+  900 steps, exactly the failure §8 opens with. Its NELBO is the best of the
+  three, which is precisely why NELBO alone is not a safe thing to steer on.
+- At **0.1** it over-generates. `solid_fraction` 0.762 is **2.6× too dense**.
+  Its `floating_fraction` (0.001) and `n_components` (5.0) look like the *best*
+  numbers in the table, but they are good for a bad reason: a near-solid lump is
+  trivially connected. Read alone, either metric would have called this the
+  winner.
+- At **0.3** density lands on 0.2965 against a reference of 0.29 — essentially
+  exact — with floating blocks cut 3.3× from the unweighted arm.
+
+`n_components` is worse at 0.3 than at 1.0 (64 vs 49.5, saturated at the cap).
+That is expected rather than contradictory: the model is emitting 7× more
+material and at 0.4M parameters it is still poorly organised, so there is more
+of it to fragment. Density and support improved; global coherence did not, and
+nothing here suggests weighting alone would fix it. That is a scale question.
 
 **The default is therefore `air_loss_weight: 0.3`, not 1.0.** This deliberately
 breaks the exact likelihood bound — `nelbo` is still reported unreweighted so
-runs stay comparable — and the trade is worth it: an exact bound on a
-distribution the model reaches by predicting emptiness is not a useful bound.
+runs stay comparable across settings — and the trade is worth it: an exact bound
+on a distribution the model reaches by predicting emptiness is not a useful
+bound.
+
+The wider lesson is about the eval suite, not the knob. No single metric picks
+the right arm here: NELBO picks 1.0, connectivity picks 0.1, and both are wrong.
+Only reading density *against a reference* alongside the structural metrics
+identifies 0.3. That is the argument for §5 having three layers.
 
 Same caveat as above: one seed, 900 steps, 0.4M parameters. Re-run the ablation
-at the target scale before treating 0.3 as settled; the script exists so that is
-one command.
+at the target scale before treating 0.3 as settled; the script makes that one
+command.
 
 ### Caveats, stated plainly
 
