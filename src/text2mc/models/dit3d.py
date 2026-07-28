@@ -57,6 +57,9 @@ class VoxelDiTConfig:
     n_types: int = 1300
     n_orients: int = 300
 
+    #: The *default* canvas.  Because position comes from rotary embeddings, the
+    #: model runs on any grid divisible by ``patch``; this value only sets the
+    #: default for sampling and the reference numbers in :meth:`n_tokens`.
     grid: tuple[int, int, int] = (32, 32, 32)  # (H, L, W) = (Y, Z, X)
     patch: int = 2
 
@@ -322,12 +325,14 @@ class VoxelDiT(nn.Module):
     def n_params(self, trainable_only: bool = True) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad or not trainable_only)
 
-    def _rope(self, device: torch.device, dtype: torch.dtype) -> tuple[Tensor, Tensor]:
-        key = (self.cfg.patch_grid, self.cfg.head_dim, str(device), str(dtype))
+    def _rope(
+        self, patch_grid: tuple[int, int, int], device: torch.device, dtype: torch.dtype
+    ) -> tuple[Tensor, Tensor]:
+        key = (patch_grid, self.cfg.head_dim, str(device), str(dtype))
         got = self._rope_cache.get(key)
         if got is None:
             got = build_3d_rope_cache(
-                self.cfg.patch_grid, self.cfg.head_dim,
+                patch_grid, self.cfg.head_dim,
                 base=self.cfg.rope_base, device=device, dtype=dtype,
             )
             self._rope_cache[key] = got
@@ -346,11 +351,11 @@ class VoxelDiT(nn.Module):
         e = e.permute(0, 1, 3, 5, 2, 4, 6, 7).reshape(b, -1, p**3 * cfg.d_emb)
         return self.patch_proj(e)
 
-    def unpatchify(self, x: Tensor) -> Tensor:
-        """``(B, N, d_model)`` -> ``(B, H, L, W, d_out)``."""
+    def unpatchify(self, x: Tensor, patch_grid: tuple[int, int, int]) -> Tensor:
+        """``(B, N, d_model)`` -> ``(B, H, L, W, d_out)`` for the given patch grid."""
         cfg = self.cfg
         p = cfg.patch
-        gy, gz, gx = cfg.patch_grid
+        gy, gz, gx = patch_grid
         b = x.shape[0]
         u = self.unpatch(x).view(b, gy, gz, gx, p, p, p, cfg.d_out)
         u = u.permute(0, 1, 4, 2, 5, 3, 6, 7)
@@ -391,6 +396,13 @@ class VoxelDiT(nn.Module):
     ) -> Tensor:
         """Return ``(B, H, L, W, vocab_size)`` logits over clean block tokens.
 
+        The grid size is taken from ``tokens``, not from the config: because
+        position is injected by rotary embeddings rather than a learned table,
+        one set of weights serves every canvas whose dimensions are divisible by
+        ``patch``.  That is what makes size-bucketed training possible, which in
+        turn is what keeps the air fraction near 0.8 instead of the 0.97 a single
+        fixed canvas would force.
+
         Parameters
         ----------
         tokens: ``(B, H, L, W)`` int64 -- the partially masked grid.
@@ -401,10 +413,14 @@ class VoxelDiT(nn.Module):
         bbox: ``(B, 3)`` target ``(H, L, W)`` extent of the build.
         solid_frac: ``(B,)`` intended fraction of non-air cells.
         """
-        b = tokens.shape[0]
+        b, h, l, w = tokens.shape
+        p = self.cfg.patch
+        if h % p or l % p or w % p:
+            raise ValueError(f"grid {(h, l, w)} not divisible by patch={p}")
+        patch_grid = (h // p, l // p, w // p)
         x = self.embed_tokens(tokens)
         dtype = x.dtype
-        cos, sin = self._rope(x.device, dtype)
+        cos, sin = self._rope(patch_grid, x.device, dtype)
         mod = self._conditioning(b, x.device, dtype, t, bbox, solid_frac)
 
         if ctx is None:
@@ -418,7 +434,7 @@ class VoxelDiT(nn.Module):
 
         shift, scale = (self.out_shift_scale[None] + mod[:, :2]).unbind(1)
         x = self.norm_out(x) * (1 + scale[:, None]) + shift[:, None]
-        return self.head(self.unpatchify(x))
+        return self.head(self.unpatchify(x, patch_grid))
 
     # -- persistence -------------------------------------------------------------------
 
