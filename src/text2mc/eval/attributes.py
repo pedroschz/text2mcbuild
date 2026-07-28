@@ -30,7 +30,8 @@ precise about materials and features and only approximate about shape; treat
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 

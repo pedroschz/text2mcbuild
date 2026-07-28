@@ -27,11 +27,11 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 
-from ..blocks.fixup import _connected_to_ground, classify
+from ..blocks.fixup import _connected_to_ground
 from ..blocks.registry import parse_state
 from ..structure import Structure
 
@@ -85,7 +85,13 @@ def _interior_mask(solid: np.ndarray) -> np.ndarray:
 
 
 def structural_metrics(structure: Structure) -> dict[str, float]:
-    """Reference-free structural quality signals for one build."""
+    """Reference-free structural quality signals for one build.
+
+    The build is cropped to its content first, so its own lowest layer is the
+    ground plane.  That matches how a schematic is actually pasted, and it means
+    ``floating_fraction`` and ``gravity_violations`` measure suspension *within*
+    the build rather than penalising every build for not starting at y=0.
+    """
     st = structure.crop_to_content()
     solid = st.solid_mask
     n_solid = int(solid.sum())

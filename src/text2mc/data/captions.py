@@ -45,7 +45,7 @@ SIZE_BANDS: dict[str, tuple[int, int]] = {
 
 def size_class_for(extent: int) -> str:
     """The size word that best describes a build whose largest extent is ``extent``."""
-    for name, (lo, hi) in SIZE_BANDS.items():
+    for name, (_lo, hi) in SIZE_BANDS.items():
         if extent <= hi:
             return name
     return "huge"

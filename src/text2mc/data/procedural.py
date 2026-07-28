@@ -37,8 +37,9 @@ for the domain-adaptation plan.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -818,7 +819,7 @@ class BuildGenerator:
 
     def generate(self, seed: int) -> Sample:
         rng = np.random.default_rng(seed)
-        for attempt in range(8):
+        for _attempt in range(8):
             family = str(rng.choice(self.families, p=self._p))
             mat = get_material(str(rng.choice(self.materials)))
             canvas, attrs = FAMILIES[family](rng, mat)

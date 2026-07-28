@@ -119,7 +119,10 @@ def cmd_train(args) -> int:
 
     from ..blocks.vocab import BlockVocab
     from ..data.dataset import (
-        CanvasSpec, MixtureDataset, ProceduralDataset, SchematicDataset,
+        CanvasSpec,
+        MixtureDataset,
+        ProceduralDataset,
+        SchematicDataset,
     )
     from ..train.trainer import TrainConfig, Trainer
 

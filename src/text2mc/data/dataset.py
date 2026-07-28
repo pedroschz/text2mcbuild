@@ -38,9 +38,10 @@ from __future__ import annotations
 import json
 import random
 from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -93,7 +94,7 @@ class CanvasSpec:
         h, l, w = self.shape
         return h * l * w
 
-    def round_up(self, h: int, l: int, w: int) -> tuple[int, int, int]:  # noqa: E741
+    def round_up(self, h: int, l: int, w: int) -> tuple[int, int, int]:
         """Round a size up to the canvas granularity, clamped to :attr:`shape`."""
         g = self.granularity
         return tuple(

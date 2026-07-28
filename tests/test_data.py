@@ -25,7 +25,6 @@ from text2mc.data.dataset import (
 from text2mc.data.procedural import FAMILIES, BuildGenerator
 from text2mc.structure import Structure
 
-
 # -- classification --------------------------------------------------------------------
 
 

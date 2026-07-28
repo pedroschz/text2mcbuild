@@ -110,16 +110,46 @@ def test_non_divisible_grid_is_rejected(model, vocab):
         model(x, t=torch.rand(1))
 
 
-def test_micro_conditioning_changes_the_output(model, vocab):
+def test_conditioning_is_inert_at_initialisation(model, vocab):
+    """adaLN-Zero: every block starts as the identity, so conditioning does nothing.
+
+    This is the property that makes deep diffusion transformers trainable from
+    scratch, and it means a bbox-sensitivity check on a *fresh* model must fail.
+    """
     x = torch.randint(N_SPECIAL - 1, vocab.size, (1, 8, 8, 8))
-    torch.manual_seed(0)
-    # Zero-initialised output projection means an untrained model is constant;
-    # give the head some signal first.
     with torch.no_grad():
-        model.unpatch.weight.normal_(0, 0.02)
-    a = model(x, t=torch.zeros(1), bbox=torch.tensor([[4.0, 4.0, 4.0]]))
-    b = model(x, t=torch.zeros(1), bbox=torch.tensor([[8.0, 8.0, 8.0]]))
+        a = model(x, t=torch.zeros(1), bbox=torch.tensor([[4.0, 4.0, 4.0]]))
+        b = model(x, t=torch.zeros(1), bbox=torch.tensor([[8.0, 8.0, 8.0]]))
+    assert torch.allclose(a, b)
+
+
+def test_micro_conditioning_reaches_the_output_once_trained(vocab):
+    """With the modulation MLP off zero, the bounding box must change the logits.
+
+    Uses its own model so it cannot perturb the module-scoped fixture.
+    """
+    torch.manual_seed(1)
+    cfg = VoxelDiTConfig(
+        vocab_size=vocab.size, n_types=vocab.n_types, n_orients=vocab.n_orients,
+        grid=(8, 8, 8), patch=2, d_model=64, depth=2, n_heads=4,
+        d_ctx=64, d_emb=16, d_out=16,
+    )
+    m = VoxelDiT(
+        cfg,
+        type_of_token=torch.from_numpy(vocab.type_ids),
+        orient_of_token=torch.from_numpy(vocab.orient_ids),
+    )
+    with torch.no_grad():  # simulate a few steps of training
+        m.cond_mlp[-1].weight.normal_(0, 0.05)
+        m.unpatch.weight.normal_(0, 0.05)
+    x = torch.randint(N_SPECIAL - 1, vocab.size, (1, 8, 8, 8))
+    with torch.no_grad():
+        a = m(x, t=torch.zeros(1), bbox=torch.tensor([[4.0, 4.0, 4.0]]))
+        b = m(x, t=torch.zeros(1), bbox=torch.tensor([[8.0, 8.0, 8.0]]))
+        c = m(x, t=torch.zeros(1), bbox=torch.tensor([[4.0, 4.0, 4.0]]),
+              solid_frac=torch.tensor([0.9]))
     assert not torch.allclose(a, b), "bounding-box conditioning must reach the output"
+    assert not torch.allclose(a, c), "solid-fraction conditioning must reach the output"
 
 
 def test_save_and_load(tmp_path, model, vocab):
@@ -204,7 +234,7 @@ def test_air_weighting_reduces_the_loss_contribution_of_air(model, vocab):
     full = diffusion_loss(model, x, t=t, cfg=MaskedDiffusionConfig(air_loss_weight=1.0))
     torch.manual_seed(0)
     down = diffusion_loss(model, x, t=t, cfg=MaskedDiffusionConfig(air_loss_weight=0.1))
-    assert float(down["loss"]) < float(full["loss"])
+    assert float(down["loss"].detach()) < float(full["loss"].detach())
     assert float(down["nelbo"]) == pytest.approx(float(full["nelbo"]), rel=1e-4), (
         "nelbo must stay the unreweighted bound so runs remain comparable"
     )

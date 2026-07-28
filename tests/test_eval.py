@@ -86,16 +86,23 @@ def test_interior_fraction_detects_enclosure():
 
 
 def test_gravity_violations_are_detected():
+    """Sand suspended over air *inside* a build will fall on chunk load.
+
+    Metrics are computed after cropping to content, so the build's own base is
+    the ground plane -- which is also how a schematic is pasted.  A lone block
+    therefore counts as supported; only a block with air beneath it inside the
+    build is a violation.
+    """
+    palette = ["minecraft:air", "minecraft:sand", "minecraft:stone"]
     b = np.zeros((4, 2, 2), dtype=np.uint16)
-    b[3, 0, 0] = 1  # unsupported sand
-    m = structural_metrics(Structure(b, ["minecraft:air", "minecraft:sand"]))
-    assert m["gravity_violations"] > 0
+    b[0, 0, 0] = 2  # a floor, so cropping keeps the full height
+    b[3, 0, 0] = 1  # sand suspended two blocks above it
+    assert structural_metrics(Structure(b, palette))["gravity_violations"] > 0
 
     b2 = np.zeros((4, 2, 2), dtype=np.uint16)
-    b2[0, 0, 0] = 1  # sand on the ground plane
-    assert structural_metrics(Structure(b2, ["minecraft:air", "minecraft:sand"]))[
-        "gravity_violations"
-    ] == 0.0
+    b2[0, 0, 0] = 2
+    b2[1, 0, 0] = 1  # sand resting directly on the floor
+    assert structural_metrics(Structure(b2, palette))["gravity_violations"] == 0.0
 
 
 def test_symmetry_is_high_for_a_symmetric_build():
