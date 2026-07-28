@@ -31,11 +31,12 @@ The gap is the intersection: an amortised, text-conditioned generative model tha
 actually learned what Minecraft builds look like.
 
 It is open for a precise reason. A large paired corpus *does* exist — the PlanetMinecraft
-index holds 36,290 builds, 34,018 with free-text descriptions averaging 74 words. It is
-not missing; it is **unusable**, because the terms prohibit scraping, the builds stay
-copyright their authors, and the index carries no licence. The blocker is not capability
-or compute but **lawfully usable captions**, so the data plan here is as much of the
-design as the model is.
+index holds ~36.2k builds, ~33.9k with free-text descriptions averaging 74 words. It is
+not missing; it is **unusable** — the terms prohibit scraping, the builds stay copyright
+their authors, the index carries no licence, and not one record even links to a file
+(they are all HTML landing pages). The blocker is not capability or compute but
+**lawfully usable captions**, so the data plan here is as much of the design as the
+model is.
 
 ---
 
@@ -88,6 +89,7 @@ trainable transformer, so nothing is downloaded; swap it for a frozen T5 by chan
 | `models/diffusion.py` | MDLM masked diffusion, three samplers, CFG, inpainting |
 | `train/` | Trainer, EMA, WSD schedule |
 | `eval/` | Structural, distributional and **programmatic prompt-following** metrics |
+| `docs/RESEARCH_BRIEF.md` | The verified landscape survey behind every decision here |
 
 ---
 
@@ -132,7 +134,7 @@ What you can use today:
 | **Procedural grammar** | unlimited | implemented, ~700 samples/s |
 | **Vanilla structures** | 1,259 builds | implemented — `scripts/fetch_vanilla_structures.py` |
 | IGLU (MIT) | 8,136 pairs | plugs into `SchematicDataset` |
-| CraftAssist / 3D-Craft | ~1.4–2.6k houses | **CC-BY-NC 4.0** (declared on the code; inferred for the data) |
+| CraftAssist / 3D-Craft (one artifact) | 1,432 after filtering | **CC-BY-NC 4.0** (declared on the code; inferred for the data) |
 | Your own archive | — | point `SchematicDataset` at any directory + `captions.jsonl` |
 
 The vanilla extractor handles a detail that matters: **1,273 of the 1,491 files contain

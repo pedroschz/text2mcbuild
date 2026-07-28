@@ -16,13 +16,20 @@ Two clusters of prior work exist and they do not overlap.
 
 | Work | Setup | Conditioning |
 |---|---|---|
-| Scaffold Diffusion (NeurIPS SPIGM 2025) | 32³, 1024 sparse tokens, ~85–100M DiT, MDLM fork, trained on 3D-Craft | unconditional |
-| Dream-Cubed (Sakana AI, 2026) | 32³ chunks, 280M 3D DiT, MD4 masked diffusion, >2M chunks | **biome label** |
+| Scaffold Diffusion (NeurIPS SPIGM 2025 **workshop**) | 32³ but **not a dense field** — occupied voxels extracted to a 1,024-token sequence; ~85–100M DiT, MDLM-derived (not a fork), 1,432 samples | unconditional |
+| Dream-Cubed (Sakana AI, 2026) | 32³ chunks, 3D DiT, MD4 masked diffusion, "tens of billions of tokens" | **biome label** (`--num_classes 11`; zero text/CLIP/caption hits in the code) |
 | World-GAN (CoG 2021) | 3D GAN from a single example, block2vec embeddings | none |
 
-Scaffold Diffusion has a detail worth stating plainly: its occupancy map is taken from
-the ground truth (`(batch != 0)`), so it *colours a known silhouette*. Generating the
-silhouette is the harder half.
+Scaffold Diffusion needs stating plainly, because it is the closest prior art and it is
+easy to over-read. Its occupancy map is taken from the ground truth (`(batch != 0)`; the
+source carries a `# TODO: generate binary occupancy map`), so it *colours a known
+silhouette*. Generating the silhouette is the harder half.
+
+It also does not validate this design. Its whole contribution is *avoiding* the dense
+grid — it extracts occupied voxels into a length-1024 sequence and predicts categories
+only where occupancy is already given. **So there is no published evidence that masked
+diffusion handles a dense ~5,000-way categorical field.** §3.1 is a design bet, argued
+from first principles; it is instrumented accordingly (§8) rather than assumed.
 
 **Cluster B — text controllability, no learned build prior.**
 
@@ -30,7 +37,7 @@ silhouette is the harder half.
 |---|---|
 | DreamCraft (FDG 2024) | quantised NeRF + score distillation; **hours per build** |
 | T2BM (CoG 2024) | LLM emits a JSON "interlayer", then a repair pass |
-| MC-Bench / MineBench | an LLM writes Python/JS or JSON coordinates |
+| MC-Bench / MineBench | an LLM writes **JavaScript** or JSON coordinates |
 | 2.5-D decomposition (2026) | LLM plans in 2D, a deterministic executor does all Y placement |
 | BlockGPT and other commercial tools | undisclosed, but behave like LLM wrappers |
 
@@ -47,14 +54,18 @@ descriptions averaging 74.3 words** — an independent check reproduced those th
 to the digit. It is not missing. It is **unusable**: PMC's terms prohibit scraping, the
 builds stay copyright of their authors, and the index itself carries no licence.
 
-So the blocker is not capability and not compute — Dream-Cubed trained a 280M model on
-2M chunks — but **lawfully usable captions**. That is a different problem with different
-solutions, and §4 is the most important part of this document because of it.
+So the blocker is not capability and not compute — Dream-Cubed trained a biome-conditional
+3D DiT on tens of billions of block tokens — but **lawfully usable captions**. That is a
+different problem with different solutions, and §4 is the most important part of this
+document because of it.
 
-> Figures attributed to Dream-Cubed (arXiv 2604.22847) throughout this document come
-> from search-result summaries; the paper itself was unreachable under this session's
-> egress policy. The paper and its arXiv ID were confirmed, the numbers were not.
-> Re-check before treating any of them as a design assumption.
+> **Sourcing note.** An earlier draft of this document cited Dream-Cubed at "280M
+> parameters / 2M chunks / FID 59.26". None of that survived checking: **280M appears
+> nowhere** in the paper or code, whose in-code DiT defaults (hidden 768, depth 6, heads
+> 8) compute to roughly **40M**; the abstract says "tens of billions of tokens"; and the
+> reported metric is a **render-FID** over world renderings, not standard FID, so a bare
+> figure is not comparable to anything. The paper and arXiv ID are real; the numbers were
+> search-summary artefacts.
 
 ---
 
@@ -161,8 +172,15 @@ Why this and not the alternatives:
 
 - **vs. autoregressive.** A raster scan over 32³ needs 32,768 sequential steps and
   forces the model to commit to a roof before it has seen the footprint. Masked diffusion
-  decodes in 32–128 steps with no order. It also reuses scarce data far longer before
-  overfitting — the deciding factor when the real corpus is thousands, not millions.
+  decodes in 32–128 steps with no order, and reuses scarce data far longer before
+  overfitting — a fitted half-life of **~500 epochs vs ~32 for AR** (note: the widely
+  repeated "~15" for AR is from a different paper), which is the deciding factor when the
+  real corpus is thousands, not millions.
+  **But AR wins on held-out likelihood** — masked diffusion needs roughly 16× more compute
+  to match validation loss, and MDLM's own OpenWebText numbers are ~23.0 PPL against AR's
+  ~20.9. This choice buys controllability, parallel decoding and repeated-data robustness.
+  It does not buy likelihood, and a run should not be judged on NELBO alone (§8 shows why
+  concretely).
 - **vs. SEDD (score entropy).** Provably reduces to masked cross-entropy in the absorbing
   case; strictly more code and more numerically fragile over a large vocabulary.
 - **vs. continuous / flow matching on one-hots.** Now at rough parity for text, but it
@@ -181,22 +199,29 @@ machine.
 A 32³ grid at `patch=2` is **4,096 tokens**: ordinary transformer territory, full
 attention affordable (~30% of FLOPs), no sparse or windowed attention machinery needed.
 
-Conditioning follows **PixArt-α**'s layout, not DiT's, for two reasons:
+The rule the whole field actually follows is about the *shape* of each condition, not
+about one mechanism beating another:
 
-- **Per-block cross-attention for text.** adaLN modulates every spatial position
-  identically, so it cannot route "a chimney on the left" to the left of the build.
-  Cross-attention gives each voxel patch its own attention map over the prompt. This is
-  an *architectural* argument (GenTron makes it explicitly); it is a design judgement,
-  not a measured result, and it should be ablated.
-- **adaLN-*single* for scalars.** One shared MLP produces the six modulation vectors;
-  each block owns only a small learned `(6, d)` offset. Per-block adaLN is **27% of
-  parameters** in DiT — that figure is verbatim from PixArt-α and independently checked.
+- **Sequence-valued conditions go through attention.** Text is a sequence of tokens, so
+  it enters by cross-attention — each voxel patch gets its own attention map over the
+  prompt, which is what lets "a chimney on the left" land on the left. DiT, PixArt-α,
+  GenTron and SD3-MMDiT all do this.
+- **Scalar and pooled conditions go through adaLN.** Diffusion time, the target bounding
+  box and the intended solid fraction are single vectors with no spatial extent, so
+  modulating every position identically is exactly right for them. All four of those
+  models retain adaLN for precisely this.
 
-One attribution correction, since it is easy to get backwards: PixArt-α's own stated
-motivation for adaLN-single is that *a class condition is not used at all* in a
-text-to-image model, so those parameters are simply wasted. It is **not** evidence that
-cross-attention beats adaLN for text. Both changes land in the same place here, but only
-the parameter figure is an established number.
+`VoxelDiT` uses **adaLN-single** (one shared MLP plus a small per-block `(6, d)` offset)
+rather than per-block adaLN, purely for parameter efficiency: per-block adaLN is **27% of
+parameters** in DiT (833M → 611M in PixArt-α), and this model has no class condition to
+justify the cost.
+
+> Worth recording because it is easy to invert: PixArt-α's adaLN-single governs the
+> **time** embedding — text always went through cross-attention there, so it is not
+> evidence that cross-attention beats adaLN for text. And plain adaLN scored a *better*
+> FID; adaLN-single was adopted **despite** being slightly worse, for memory. The block
+> layout below is unchanged by this, but the reasoning behind it is not what an earlier
+> draft of this document claimed.
 
 Other choices:
 
@@ -265,10 +290,10 @@ layout-level editability.
 | Corpus | Size | Text? | Licence |
 |---|---|---|---|
 | **Vanilla structure files** | **1,491 files → 1,259 usable** | path labels | Mojang assets |
-| 3D-Craft / CraftAssist | ~1,432–2,586 houses | no (1,038 component labels on 2,050) | **CC-BY-NC 4.0** — see note |
+| 3D-Craft / CraftAssist (**one artifact**, same S3 tarball) | 1,432 after filtering; 2,586 claimed | no (1,038 component labels on 2,050) | **CC-BY-NC 4.0** — see note |
 | IGLU (Microsoft) | 8,136 instruction↔structure pairs | **yes** | **MIT** — but an 11×9×11 grid, 6 colours |
 | Minecraft Dialogue Corpus | 150 target structures | yes | same toy grid |
-| Planet Minecraft index | 36,290 builds, 34,018 descriptions (mean 74.3 words) | **yes** | **ToS prohibits scraping; index unlicensed** |
+| Planet Minecraft index | ~36.2k builds, ~33.9k descriptions (mean 74.3 words) | **yes** | **ToS prohibits scraping; index unlicensed; zero direct file links** |
 | minecraft-schematics.com | ~19,693 | titles only | copyright retained, no API |
 | GrabCraft | ~6,000 | no | ToS forbids redistribution |
 | Dream-Cubed 2M | 2M chunks | no | terrain, not builds |
@@ -283,11 +308,15 @@ Two licensing notes, because both are commonly repeated as fact and neither is s
   (`facebookresearch/VoxelCNN`'s README). No separate licence is stated for the house
   data itself, so "the dataset is CC-BY-NC" is an inference from the accompanying repo,
   widely propagated. Treat it as non-commercial and confirm before relying on it.
-- **Planet Minecraft.** The prohibition-on-scraping reading could not be verified against
-  the primary terms text (the site was unreachable under this session's egress policy).
-  It rests on secondary sources. The practical conclusion is unaffected: the builds are
-  copyright their authors and the index carries no licence, so redistribution is not
-  defensible regardless of what the terms say.
+- **Planet Minecraft.** The prohibition-on-scraping reading rests on secondary sources —
+  the primary terms text was unreachable. The practical conclusion is unaffected: the
+  builds are copyright their authors and the index carries no licence, so redistribution
+  is not defensible regardless. Two further facts make the route worse than it looks:
+  **none of the records link to a file** (all 69,341 `downloadLink` values are HTML
+  landing pages, not the `static.planetminecraft.com` direct downloads often claimed), so
+  acquisition means driving a per-project download flow; and the realistic post-cleaning
+  yield is **12,000–16,000**, not the 20–25k sometimes quoted, once non-architectural
+  categories, title duplicates and dead links are removed.
 
 ### 4.2 The plan, in the order it pays off
 
@@ -378,8 +407,15 @@ prompts are made of ("with armrests" vs "with no armrests" ≈ 0.98 cosine).
 **Not yet implemented, and needed before any publication-grade claim:** blind pairwise
 human voting with Glicko/Elo (the instrument MC-Bench and MineBench established), and the
 GDMC four-axis rubric (adaptability / functionality / evocative narrative / aesthetics).
-The LLM→DSL path should be a **baseline in that comparison**, not a strawman — it is
-genuinely strong today.
+
+The LLM→DSL path must be a **baseline in that comparison**, not a strawman — and this is
+worth more than diligence. **Nobody has ever benchmarked a learned voxel model against an
+LLM-code baseline on the same prompts.** MC-Bench and MineBench rank LLMs only against
+other LLMs (MineBench's README states "No vision model or diffusion"); Scaffold
+Diffusion's baselines are all learned. So the widely-assumed claim that *code beats
+learned voxel models on human preference* is **unmeasured, not established**. Running
+that head-to-head is a publishable result whichever way it falls, and it is far cheaper
+than the model it evaluates.
 
 ---
 
