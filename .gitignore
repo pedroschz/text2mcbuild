@@ -5,10 +5,13 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
-data/
-runs/
-checkpoints/
+# Downloaded corpora and training artefacts live at the repo root only --
+# anchor these so they never shadow src/text2mc/data/.
+/data/
+/runs/
+/checkpoints/
+/outputs/
 *.schem
 *.litematic
-!tests/fixtures/*.schem
+!tests/fixtures/**
 .venv/
