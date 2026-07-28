@@ -29,6 +29,28 @@ import numpy as np
 
 __all__ = ["realise_caption", "join_natural", "SIZE_WORDS"]
 
+#: Largest extent (in blocks) each size word covers.  Bands are the single
+#: source of truth: the generator relabels a build's ``size_class`` from its
+#: finished extent using these, and :mod:`text2mc.eval.attributes` scores
+#: against the same table -- so a caption can never promise a size the build
+#: does not have.
+SIZE_BANDS: dict[str, tuple[int, int]] = {
+    "tiny": (1, 12),
+    "small": (8, 18),
+    "medium": (14, 26),
+    "large": (20, 40),
+    "huge": (32, 1024),
+}
+
+
+def size_class_for(extent: int) -> str:
+    """The size word that best describes a build whose largest extent is ``extent``."""
+    for name, (lo, hi) in SIZE_BANDS.items():
+        if extent <= hi:
+            return name
+    return "huge"
+
+
 SIZE_WORDS: dict[str, tuple[str, ...]] = {
     "tiny": ("tiny", "very small", "little", "compact"),
     "small": ("small", "modest", "little", "cosy"),

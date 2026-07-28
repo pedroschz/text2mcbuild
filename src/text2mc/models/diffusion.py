@@ -211,7 +211,11 @@ def diffusion_loss(
     logits = model(
         z_t, ctx=ctx, ctx_mask=ctx_mask, t=t, bbox=bbox, solid_frac=solid_frac
     )
-    logp = subs_logits(logits, z_t)
+    # Only step 1 of SUBS is needed here.  Carry-over would force revealed
+    # positions to a one-hot, but their loss is masked out two lines below
+    # anyway -- so computing it would allocate two extra (B, H, L, W, V)
+    # tensors per step to produce values that are then discarded.
+    logp = zero_mask_logit(logits)
     ce = -logp.gather(-1, x0.unsqueeze(-1)).squeeze(-1)  # (B, H, L, W)
     # A ``<mask>`` in the *targets* means the data pipeline leaked a control
     # token into the ground truth.  Its log-probability is -inf by construction,

@@ -1,0 +1,90 @@
+# Reference configuration: ~187M parameters, 32^3 canvas, 4,096 tokens at patch=2.
+#
+# This is the "B/2" row of the cost table in ARCHITECTURE.md: about 746 GMAC per
+# sample forward, which at global batch 256 for 300K steps is roughly
+#   1x H100  ~13 days   |   8x H100  ~1.7 days   |   4x A100  ~6.6 days
+# before accounting for shape bucketing, which cuts the average canvas well below
+# 32^3 and buys back a further ~4x in practice.
+#
+# Start from `stage1_procedural.yaml` (procedural only), then continue from that
+# checkpoint with `stage2_finetune.yaml` to anneal onto real builds.
+
+data:
+  canvas: [32, 32, 32]
+  # Granularity 2 minimises padding waste. Raise to 8 if you enable torch.compile
+  # with static shapes -- otherwise every distinct canvas triggers a recompile.
+  granularity: 2
+  vocab: assets/vocab.json
+  vocab_size: 2048
+  procedural_length: 200000
+  val_length: 2048
+  augment: true
+  bbox_dropout: 0.5
+  size_cache: runs/base/sizes.npy
+
+text_encoder:
+  # `hashing` trains offline with no downloads and is sufficient for the
+  # procedural caption distribution. Switch to `hf` with a T5-family model for
+  # real prompts -- not CLIP, whose effective context is under 20 tokens.
+  kind: hashing
+  d_ctx: 768
+  depth: 4
+  n_heads: 8
+  max_len: 64
+  # kind: hf
+  # model_name: google/flan-t5-base
+  # trainable: false
+
+model:
+  grid: [32, 32, 32]
+  patch: 2
+  d_model: 768
+  depth: 12
+  n_heads: 12
+  mlp_ratio: 4.0
+  d_emb: 256
+  d_out: 256
+  cross_attn_every: 1     # PixArt-alpha: cross-attention in every block
+  time_conditioning: true
+  micro_conditioning: true
+  dropout: 0.0
+
+train:
+  steps: 300000
+  batch_size: 32
+  grad_accum: 8           # global batch 256
+  lr: 0.0003              # MDLM reference value
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 1000
+  schedule: wsd           # any stable-phase checkpoint extends to a longer run
+  decay_frac: 0.2
+  grad_clip: 1.0
+  ema_decay: 0.9999       # with warmup, so early checkpoints are usable
+  precision: bf16
+  compile: false
+  compile_dynamic: true   # canvas shapes vary per batch; static would recompile
+  num_workers: 8
+  log_every: 100
+  eval_every: 2000
+  sample_every: 5000
+  ckpt_every: 5000
+  out_dir: runs/base
+  diffusion:
+    cond_dropout: 0.1     # the near-universal CFG dropout rate
+    # THE knob to ablate: see scripts/ablate_air_weight.py. 1.0 keeps the
+    # likelihood bound exact; lower values trade bound tightness for gradient
+    # signal on the blocks that actually carry the build.
+    air_loss_weight: 1.0
+    max_weight: 100.0     # clamp on the heavy-tailed 1/t weight
+
+eval:
+  sample_steps: 64
+  guidance: 3.0
+  prompts:
+    - "a small oak house with a gable roof"
+    - "a tall stone brick tower with battlements"
+    - "a large sandstone pyramid"
+    - "an arched wooden bridge with railings"
+    - "a spruce windmill with four sails"
+    - "a dark oak castle with corner towers"

@@ -1,0 +1,36 @@
+_base_: base.yaml
+
+# Stage 2: anneal a procedurally-pretrained model onto real builds.
+#
+# Run stage 1 with `base.yaml` first, then:
+#   text2mc train --config configs/train/stage2_finetune.yaml \
+#       --resume runs/base/ckpt_final.pt
+#
+# The mixture weight moves linearly from `*_weight` to `*_weight_final` over the
+# run, so the model starts where stage 1 left off (all procedural) and ends
+# dominated by real builds. Switching abruptly instead tends to erase the
+# structural priors that made stage 1 worth doing.
+
+data:
+  # Produced by `python scripts/fetch_vanilla_structures.py --out data/vanilla`.
+  # Point this at any directory of .schem / .litematic / .nbt with a
+  # captions.jsonl sidecar -- IGLU, CraftAssist, or an archive you have rights to.
+  real_corpus: data/vanilla
+  procedural_weight: 1.0
+  procedural_weight_final: 0.25
+  real_weight: 0.0
+  real_weight_final: 0.75
+  procedural_length: 60000
+  # Real captions are far weaker than procedural ones (a directory-derived label
+  # rather than a full description), so the bounding box carries more of the
+  # conditioning signal here.
+  bbox_dropout: 0.3
+
+train:
+  steps: 40000
+  lr: 0.0001              # lower LR for fine-tuning
+  warmup_steps: 500
+  schedule: wsd
+  decay_frac: 0.4
+  ema_decay: 0.999        # shorter run: a slower EMA would never catch up
+  out_dir: runs/finetune

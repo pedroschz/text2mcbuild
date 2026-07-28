@@ -44,7 +44,7 @@ import numpy as np
 
 from ..structure import Structure
 from .canvas import Canvas
-from .captions import realise_caption
+from .captions import realise_caption, size_class_for
 from .materials import COLOUR_BLOCKS, MATERIALS, Material, get_material
 
 __all__ = ["Sample", "BuildGenerator", "FAMILIES", "generate_sample"]
@@ -828,6 +828,11 @@ class BuildGenerator:
         else:  # pragma: no cover - the retry loop essentially always succeeds
             st = canvas.to_structure().crop_to_content()
 
+        # The family's own size_class describes the *parameter* it sampled, not
+        # the finished build -- a "small" tower is still four times as tall as
+        # it is wide.  Relabel from the actual extent so the caption cannot
+        # promise a size the geometry does not have.
+        attrs["size_class"] = size_class_for(max(st.size))
         attrs.setdefault("family", family)
         override = attrs.get("material_override")
         attrs["material"] = override or str(rng.choice(mat.caption_names))

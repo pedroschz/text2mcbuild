@@ -1,0 +1,56 @@
+# Tiny config: proves the whole pipeline end-to-end on a CPU in minutes.
+# Not intended to produce good builds -- it exists so `pytest` and a laptop can
+# exercise training, sampling, export and evaluation without a GPU.
+
+data:
+  canvas: [16, 16, 16]
+  granularity: 2
+  vocab: assets/vocab_procedural.json
+  vocab_size: 512
+  procedural_length: 2048
+  val_length: 128
+  augment: true
+  bbox_dropout: 0.5
+  size_cache: runs/tiny/sizes.npy
+
+text_encoder:
+  kind: hashing
+  d_ctx: 128
+  depth: 2
+  n_heads: 4
+  max_len: 48
+
+model:
+  grid: [16, 16, 16]
+  patch: 2
+  d_model: 128
+  depth: 4
+  n_heads: 4
+  d_emb: 32
+  d_out: 32
+  mlp_ratio: 4.0
+  cross_attn_every: 1
+
+train:
+  steps: 900
+  batch_size: 8
+  lr: 0.0006
+  warmup_steps: 50
+  schedule: wsd
+  precision: fp32
+  num_workers: 0
+  log_every: 25
+  eval_every: 300
+  sample_every: 300
+  ckpt_every: 450
+  out_dir: runs/tiny
+  diffusion:
+    cond_dropout: 0.1
+    air_loss_weight: 1.0
+
+eval:
+  sample_steps: 16
+  guidance: 2.0
+  prompts:
+    - "a small oak house with a gable roof"
+    - "a tall stone tower"

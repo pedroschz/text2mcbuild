@@ -86,7 +86,11 @@ class HashingTextEncoder(nn.Module):
             d_model=d, nhead=cfg.n_heads, dim_feedforward=4 * d,
             dropout=0.0, activation="gelu", batch_first=True, norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(layer, num_layers=cfg.depth)
+        # Nested tensors are incompatible with pre-norm layers and torch emits a
+        # warning on every construction; we always use pre-norm, so disable it.
+        self.encoder = nn.TransformerEncoder(
+            layer, num_layers=cfg.depth, enable_nested_tensor=False
+        )
         self.norm = nn.LayerNorm(d)
         nn.init.normal_(self.emb.weight, std=0.02)
 
