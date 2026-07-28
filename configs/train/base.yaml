@@ -72,10 +72,12 @@ train:
   out_dir: runs/base
   diffusion:
     cond_dropout: 0.1     # the near-universal CFG dropout rate
-    # THE knob to ablate: see scripts/ablate_air_weight.py. 1.0 keeps the
-    # likelihood bound exact; lower values trade bound tightness for gradient
-    # signal on the blocks that actually carry the build.
-    air_loss_weight: 1.0
+    # Measured, not guessed: see ARCHITECTURE.md section 8. At 1.0 (the exact
+    # ELBO) the model still generates volumes 7x too sparse after 900 steps;
+    # at 0.3 the sampled solid fraction lands on the reference and floating
+    # blocks drop 3.3x. Breaks the exact likelihood bound on purpose -- `nelbo`
+    # stays unreweighted so runs remain comparable. Re-ablate at target scale.
+    air_loss_weight: 0.3
     max_weight: 100.0     # clamp on the heavy-tailed 1/t weight
 
 eval:

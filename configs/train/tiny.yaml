@@ -46,6 +46,8 @@ train:
   out_dir: runs/tiny
   diffusion:
     cond_dropout: 0.1
+    # Left at the exact-ELBO value so the smoke test reproduces the
+    # air-dominance baseline documented in ARCHITECTURE.md section 8.
     air_loss_weight: 1.0
 
 eval:

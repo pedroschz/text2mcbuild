@@ -431,8 +431,36 @@ loss alone looks healthy through this entire failure. It is listed as risk #1 in
 real run.
 
 The escape is slow but real — 0.000 → 0.016 → 0.050 — which is what motivated
-the shape-bucketing work in §2.3 (0.970 → 0.866 air) and the
-`air_loss_weight` ablation in `scripts/ablate_air_weight.py`.
+the shape-bucketing work in §2.3 (0.970 → 0.866 air) and the ablation below.
+
+### Ablation: `air_loss_weight`
+
+The research survey found **no published treatment of class imbalance for
+generative voxel masked diffusion** — the nearest literature is 3D semantic
+scene completion, which is discriminative. So it had to be measured.
+`scripts/ablate_air_weight.py` trains identical models from identical seeds and
+varies only the weight applied to air targets in the loss:
+
+| | `1.0` (exact ELBO) | `0.3` |
+|---|---|---|
+| `val_solid_acc` | 0.0618 | **0.0945** |
+| sampled `solid_fraction` | 0.041 | **0.2965** |
+| sampled `floating_fraction` | 0.644 | **0.197** |
+
+The middle row is the striking one. Real builds in this corpus sit at
+`solid_fraction` **0.29**. The unweighted arm generates volumes that are 0.041
+dense — **7× too sparse**, i.e. it is still mostly emitting air after 900 steps.
+Down-weighting air to 0.3 lands at 0.2965, essentially on the reference, and
+cuts floating blocks by 3.3× at the same time.
+
+**The default is therefore `air_loss_weight: 0.3`, not 1.0.** This deliberately
+breaks the exact likelihood bound — `nelbo` is still reported unreweighted so
+runs stay comparable — and the trade is worth it: an exact bound on a
+distribution the model reaches by predicting emptiness is not a useful bound.
+
+Same caveat as above: one seed, 900 steps, 0.4M parameters. Re-run the ablation
+at the target scale before treating 0.3 as settled; the script exists so that is
+one command.
 
 ### Caveats, stated plainly
 

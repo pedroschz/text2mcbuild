@@ -74,13 +74,15 @@ class MaskedDiffusionConfig:
     #: Probability of dropping the caption during training, which trains the
     #: unconditional branch that classifier-free guidance extrapolates from.
     cond_dropout: float = 0.1
-    #: Down-weight the loss on air tokens.  A Minecraft canvas is 70-98% air, so
-    #: an unweighted objective is dominated by predicting emptiness.  1.0
-    #: disables it (and keeps the likelihood bound exact); ~0.3 trades a little
-    #: bound tightness for much stronger gradient signal on the blocks that
-    #: actually carry the build.  This is the single biggest un-derisked knob in
-    #: the recipe -- ``configs/train/*.yaml`` ablates it.
-    air_loss_weight: float = 1.0
+    #: Down-weight the loss on air tokens.  A Minecraft canvas is 70-97% air, so
+    #: an unweighted objective is dominated by predicting emptiness.
+    #:
+    #: 1.0 keeps the likelihood bound exact and measurably underperforms: in
+    #: ``scripts/ablate_air_weight.py`` it generates volumes 7x sparser than the
+    #: reference after 900 steps.  0.3 lands the sampled solid fraction on the
+    #: reference and cuts floating blocks 3.3x, at the cost of the bound being
+    #: exact.  ``nelbo`` is always reported unreweighted so runs stay comparable.
+    air_loss_weight: float = 0.3
     #: Clamp on the ``1/t`` weight.  The estimator is unbiased but heavy-tailed;
     #: clamping trades a small bias for a large variance reduction early in
     #: training.  ``None`` disables.
