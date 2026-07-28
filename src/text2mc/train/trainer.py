@@ -72,6 +72,9 @@ class TrainConfig:
     seed: int = 0
     out_dir: str = "runs/default"
     max_hours: float | None = None
+    #: How many times to advance a MixtureDataset's curriculum weights over the
+    #: run. Each update re-resolves the mixture and rebuilds the loader.
+    curriculum_updates: int = 20
 
     diffusion: dict[str, Any] = field(default_factory=dict)
 
@@ -147,7 +150,7 @@ class Trainer:
         bs = batch_size or self.cfg.batch_size
         extents = getattr(dataset, "extents", None)
         canvas = self.canvas
-        if extents is not None:
+        if extents is not None and len(extents):
             sampler = ShapeBatchSampler(
                 extents, bs, granularity=canvas.granularity,
                 shuffle=shuffle, seed=self.cfg.seed, drop_last=True,
@@ -236,7 +239,26 @@ class Trainer:
         running: dict[str, float] = {}
         n_running = 0
 
+        # A MixtureDataset needs to be told how far through training it is, or
+        # the curriculum never moves off its initial weights and stage-2
+        # fine-tuning trains on the same mixture it started with. Re-resolving
+        # the mixture changes which item each index maps to, so the loader (and
+        # with it the shape sampler) has to be rebuilt.
+        mixture = self.train_dataset if hasattr(self.train_dataset, "set_progress") else None
+        next_curriculum = cfg.steps / max(1, cfg.curriculum_updates) if mixture else float("inf")
+
         while self.step < cfg.steps:
+            if mixture is not None and self.step >= next_curriculum:
+                mixture.set_progress(self.step / cfg.steps)
+                loader = self.make_loader(self.train_dataset)
+                it = iter(loader)
+                next_curriculum += cfg.steps / max(1, cfg.curriculum_updates)
+                self._log({
+                    "step": self.step,
+                    "event": "curriculum",
+                    "weights": [round(float(w), 4) for w in mixture.weights],
+                })
+
             batches = []
             for _ in range(cfg.grad_accum):
                 try:

@@ -319,6 +319,7 @@ class SchematicDataset:
         max_files: int | None = None,
         require_caption: bool = False,
         cache: bool = True,
+        size_cache: str | Path | None = None,
     ) -> None:
         self.root = Path(root)
         self.vocab = vocab
@@ -327,6 +328,8 @@ class SchematicDataset:
         self.bbox_dropout = bbox_dropout
         self.cache_enabled = cache
         self._cache: dict[int, Structure] = {}
+        self._extents: np.ndarray | None = None
+        self._size_cache = Path(size_cache) if size_cache else None
 
         self.captions: dict[str, str] = {}
         cap_path = Path(captions) if captions else self.root / "captions.jsonl"
@@ -357,6 +360,35 @@ class SchematicDataset:
         if rel in self.captions:
             return self.captions[rel]
         return path.stem.replace("_", " ").replace("-", " ")
+
+    @property
+    def extents(self) -> np.ndarray:
+        """``(N, 3)`` cropped extent of every build, for :class:`ShapeBatchSampler`.
+
+        Computed once by reading each file; cached in memory (and on disk when
+        ``size_cache`` is given) so the cost is paid once per corpus.
+        """
+        if self._extents is not None:
+            return self._extents
+        if self._size_cache and self._size_cache.exists():
+            cached = np.load(self._size_cache)
+            if cached.ndim == 2 and len(cached) == len(self.files):
+                self._extents = cached
+                return self._extents
+        sizes = np.empty((len(self.files), 3), dtype=np.int64)
+        for i in range(len(self.files)):
+            h, l, w = self._structure(i).crop_to_content().blocks.shape
+            # Mirror the augmentation `__getitem__` applies, exactly as
+            # ProceduralDataset does, or a quarter of every batch arrives with
+            # L and W swapped and the padding waste comes straight back.
+            if self.augment and random.Random(i).randrange(4) % 2 == 1:
+                l, w = w, l
+            sizes[i] = (h, l, w)
+        self._extents = sizes
+        if self._size_cache:
+            self._size_cache.parent.mkdir(parents=True, exist_ok=True)
+            np.save(self._size_cache, sizes)
+        return self._extents
 
     def _structure(self, i: int) -> Structure:
         got = self._cache.get(i)
@@ -440,24 +472,66 @@ class MixtureDataset:
         self.length = length or sum(len(d) for d in datasets)
         self.seed = seed
         self._progress = 0.0
+        self._assign: np.ndarray | None = None
+        self._resolve()
+
+    def _resolve(self) -> None:
+        """Freeze which (dataset, index) each position draws from.
+
+        Resolving up front rather than inside ``__getitem__`` is what lets
+        :attr:`extents` know each item's shape without touching the data, so
+        :class:`ShapeBatchSampler` works on a mixture too.  Without it, stage-2
+        fine-tuning silently falls back to unbucketed batches and the air
+        fraction climbs straight back to ~0.97.
+        """
+        rng = np.random.default_rng(self.seed * 7919 + int(self._progress * 10_000))
+        ks = rng.choice(len(self.datasets), size=self.length, p=self.weights)
+        idxs = np.empty(self.length, dtype=np.int64)
+        for k, ds in enumerate(self.datasets):
+            sel = ks == k
+            n = int(sel.sum())
+            if n:
+                idxs[sel] = rng.integers(0, len(ds), size=n)
+        self._assign = np.stack([ks.astype(np.int64), idxs], axis=1)
 
     def set_progress(self, p: float) -> None:
-        """``p`` in ``[0, 1]`` -- 0 uses the initial weights, 1 the final ones."""
-        self._progress = float(np.clip(p, 0.0, 1.0))
+        """``p`` in ``[0, 1]`` -- 0 uses the initial weights, 1 the final ones.
+
+        Re-resolves the assignment, so the caller must rebuild any sampler built
+        from :attr:`extents` afterwards.
+        """
+        new = float(np.clip(p, 0.0, 1.0))
+        if new != self._progress:
+            self._progress = new
+            self._resolve()
 
     @property
     def weights(self) -> np.ndarray:
         w = (1 - self._progress) * self.w0 + self._progress * self.w1
         return w / w.sum()
 
+    @property
+    def extents(self) -> np.ndarray | None:
+        """``(N, 3)`` extent of each item, or ``None`` if a source cannot report it."""
+        per_ds = []
+        for ds in self.datasets:
+            e = getattr(ds, "extents", None)
+            if e is None:
+                return None
+            per_ds.append(np.asarray(e))
+        out = np.empty((self.length, 3), dtype=np.int64)
+        for k, e in enumerate(per_ds):
+            sel = self._assign[:, 0] == k
+            if sel.any():
+                out[sel] = e[self._assign[sel, 1] % len(e)]
+        return out
+
     def __len__(self) -> int:
         return self.length
 
     def __getitem__(self, i: int) -> dict[str, Any]:
-        rng = np.random.default_rng(self.seed * 7919 + i)
-        k = int(rng.choice(len(self.datasets), p=self.weights))
-        ds = self.datasets[k]
-        return ds[int(rng.integers(0, len(ds)))]
+        k, j = self._assign[i % self.length]
+        return self.datasets[int(k)][int(j)]
 
     def __iter__(self) -> Iterator[dict[str, Any]]:  # pragma: no cover - convenience
         for i in range(len(self)):

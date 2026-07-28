@@ -16,6 +16,7 @@ from text2mc.blocks.vocab import AIR_ID, MASK_ID, BlockVocab
 from text2mc.data.captions import SIZE_BANDS, size_class_for
 from text2mc.data.dataset import (
     CanvasSpec,
+    MixtureDataset,
     ProceduralDataset,
     ShapeBatchSampler,
     build_vocab_from_procedural,
@@ -255,3 +256,33 @@ def test_shape_bucketing_beats_a_fixed_canvas(small_vocab):
         cells.append(b["tokens"][0].numel())
     assert np.mean(airs) < 0.93, "shape bucketing must beat the ~0.97 of a fixed canvas"
     assert np.mean(cells) < 32**3 / 2, "and must more than halve the token count"
+
+
+# -- mixture and curriculum ------------------------------------------------------------
+
+
+def test_mixture_extents_match_its_items(small_vocab):
+    """A mixture must report shapes, or stage-2 loses shape bucketing silently."""
+    canvas = CanvasSpec((32, 32, 32), granularity=2)
+    a = ProceduralDataset(small_vocab, canvas, length=48, seed=1)
+    b = ProceduralDataset(small_vocab, canvas, length=32, seed=7)
+    m = MixtureDataset([a, b], [1.0, 0.0], final_weights=[0.25, 0.75], length=64, seed=0)
+    ext = m.extents
+    assert ext is not None and ext.shape == (64, 3)
+    for i in (0, 7, 31, 63):
+        assert tuple(m[i]["tokens"].shape) == tuple(ext[i])
+
+
+def test_curriculum_changes_the_mixture(small_vocab):
+    canvas = CanvasSpec((32, 32, 32))
+    a = ProceduralDataset(small_vocab, canvas, length=48, seed=1)
+    b = ProceduralDataset(small_vocab, canvas, length=32, seed=7)
+    m = MixtureDataset([a, b], [1.0, 0.0], final_weights=[0.0, 1.0], length=64, seed=0)
+    assert m.weights[0] == pytest.approx(1.0)
+    assert (m._assign[:, 0] == 0).all(), "weight 0 must draw nothing from the second set"
+    m.set_progress(1.0)
+    assert m.weights[1] == pytest.approx(1.0)
+    assert (m._assign[:, 0] == 1).all()
+    # extents must stay consistent with the new assignment
+    ext = m.extents
+    assert tuple(m[3]["tokens"].shape) == tuple(ext[3])
