@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "text2mc"
+version = "0.1.0"
+description = "Text-conditioned generation of Minecraft structures"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Pedro Sanchez-Gil" }]
+
+# Core dependencies are deliberately small: everything in `text2mc.blocks`,
+# `text2mc.io` and `text2mc.data` runs with numpy + nbtlib alone, so the data
+# pipeline can be exercised (and unit-tested) on a machine with no GPU and no
+# deep-learning stack installed.
+dependencies = [
+    "numpy>=1.24",
+    "nbtlib>=2.0",
+    "pyyaml>=6.0",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+# Modelling / training stack.
+torch = [
+    "torch>=2.3",
+    "einops>=0.7",
+    "safetensors>=0.4",
+]
+# Text encoders + tokenisers for the conditioning tower.
+text = [
+    "transformers>=4.40",
+    "sentencepiece>=0.2",
+]
+# Rendering, captioning and mesh->voxel transfer data pipeline.
+data = [
+    "pillow>=10.0",
+    "trimesh>=4.0",
+    "scipy>=1.11",
+]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "ruff>=0.4",
+]
+all = ["text2mc[torch,text,data,dev]"]
+
+[project.scripts]
+text2mc = "text2mc.cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+text2mc = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "torch: requires the torch extra to be installed",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B905"]
