@@ -55,6 +55,12 @@ text2mc eval --ckpt runs/tiny/ckpt_final.pt -n 64
 
 # Pull in Mojang's own 1,259 structures as a real fine-tuning corpus.
 python scripts/fetch_vanilla_structures.py --out data/vanilla
+
+# Bring your own archive (licensing is your responsibility).
+python scripts/ingest_corpus.py --src ~/my_schematics --out data/mine --render
+
+# Ablate the recipe's biggest open question -- how hard to down-weight air.
+python scripts/ablate_air_weight.py --weights 1.0 0.3 0.1 --steps 900
 ```
 
 The whole pipeline runs offline. The default text encoder hashes words into a small
@@ -140,10 +146,16 @@ inpainting; EMA; trainer; metrics; CLI; the vanilla-corpus extractor.
 **Designed, not implemented**: the coarse→fine cascade for 64³; Objaverse→voxel transfer
 data; VLM captioning; human-eval harness; LLM→DSL baseline.
 
-**Not claimed**: that a trained checkpoint produces good builds. Nobody has trained this
-at scale yet — the reference config is ~187M parameters and about 1.7 days on 8×H100.
-See §7 of `ARCHITECTURE.md` for the ten things most likely to go wrong, each with the
-signal that will tell you first.
+**Measured** (`ARCHITECTURE.md` §8): the tiny CPU config trains — `val_loss` 0.956 →
+0.781 and `val_solid_acc` 0.000 → 0.050 over 900 steps, with sampled builds going from
+64 disconnected components to 26. The same run reproduced the air-dominance failure
+mode within 300 steps (`val_acc` pinned at the air fraction, `val_solid_acc` at exactly
+zero), which is what the sampling eval hook exists to catch.
+
+**Not claimed**: that a trained checkpoint produces good builds. That was a
+0.4M-parameter smoke test, not evidence about the 187M reference config — which is
+about 1.7 days on 8×H100. See §7 of `ARCHITECTURE.md` for the ten things most likely to
+go wrong, each with the signal that will tell you first.
 
 ```bash
 pytest -q                      # full suite
