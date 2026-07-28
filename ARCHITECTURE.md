@@ -395,7 +395,56 @@ imbalance and sequence length together.
 
 ---
 
-## 8. What is implemented vs. designed
+## 8. What was actually measured
+
+Everything below was run in this repository, on **CPU**, with the deliberately
+tiny `configs/train/tiny.yaml` (0.4M-parameter model, 16³ canvas, batch 8, 900
+steps ≈ 7,200 samples seen). That is far too small to produce good builds. It is
+large enough to answer the only question that matters before committing GPU
+time: **does the thing learn, and does the instrumentation catch it when it
+doesn't?**
+
+### The model trains
+
+| step | `val_loss` | `val_acc` | `val_solid_acc` | sample `floating` | sample `n_components` |
+|---|---|---|---|---|---|
+| 300 | 0.956 | 0.853 | **0.000** | 0.871 | 64.0 |
+| 600 | 0.863 | 0.852 | 0.016 | 0.487 | 29.5 |
+| 900 | 0.781 | 0.854 | **0.050** | 0.673 | 26.0 |
+
+Loss falls monotonically and structural quality improves. The full CLI loop runs
+end to end: prompt → sample → fixup → `.schem`/`.litematic`/`.nbt` → render →
+metrics. `text2mc eval` on the 900-step checkpoint reports `attribute_score`
+**0.398** against the 0.981 ground-truth ceiling — a live, unsaturated number.
+
+### Air dominance is real, and the instrumentation catches it
+
+Note `val_acc` ≈ 0.85 from the very first evaluation and barely moving: that is
+exactly the air fraction. The model reaches a respectable accuracy and a
+respectable NELBO by **predicting air everywhere**, and `val_solid_acc` sits at
+0.000 for the first several hundred steps while it does. Samples at step 300
+were 2.3% dense and 87% floating.
+
+This is why `val_solid_acc` and the sampling eval hook exist. A run monitored on
+loss alone looks healthy through this entire failure. It is listed as risk #1 in
+§7 for exactly this reason, and it showed up in the first 300 steps of the first
+real run.
+
+The escape is slow but real — 0.000 → 0.016 → 0.050 — which is what motivated
+the shape-bucketing work in §2.3 (0.970 → 0.866 air) and the
+`air_loss_weight` ablation in `scripts/ablate_air_weight.py`.
+
+### Caveats, stated plainly
+
+This is a *smoke test at 0.4M parameters*, not evidence about the 187M reference
+configuration. It does not show that the architecture produces good builds, that
+guidance is tuned, that Halton beats confidence ordering, or that any of the
+§4 data plan works. It shows the pipeline is wired correctly end to end and the
+diagnostics are load-bearing. Everything else needs GPU time.
+
+---
+
+## 9. What is implemented vs. designed
 
 **Implemented and tested**: block registry and canonicalisation; token vocabulary with
 symmetry permutations; `.schem` v2/v3, `.litematic`, vanilla `.nbt` read/write; the fixup
