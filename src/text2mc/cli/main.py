@@ -269,6 +269,7 @@ def cmd_sample(args) -> int:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    built = []
     for i, (tok, prompt) in enumerate(zip(tokens, prompts)):
         st = Structure.from_tokens(tok.cpu().numpy(), vocab).crop_to_content()
         if not args.raw:
@@ -276,11 +277,18 @@ def cmd_sample(args) -> int:
         st.metadata.update(name=f"sample_{i}", caption=prompt)
         stem = out_dir / f"sample_{i:03d}"
         _write_all_formats(st, stem, args.format)
+        built.append(st)
         m = structural_metrics(st)
         print(
             f"[{i}] {prompt!r} -> {st.size} {st.n_solid} blocks  "
             f"floating={m['floating_fraction']:.2f} interior={m['interior_fraction']:.3f}"
         )
+    if args.render:
+        from ..eval.render import contact_sheet
+
+        sheet = out_dir / "contact_sheet.png"
+        contact_sheet(built, prompts, cols=min(4, len(built))).save(sheet)
+        print(f"rendered {sheet}")
     print(f"wrote {len(prompts)} builds to {out_dir}")
     return 0
 
@@ -376,11 +384,20 @@ def cmd_demo(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     gen = BuildGenerator()
+    built, captions = [], []
     for i in range(args.n):
         s = gen.generate(args.seed + i)
         st = fix_derived_states(s.structure)
         _write_all_formats(st, out / f"demo_{i:03d}", args.format)
+        built.append(st)
+        captions.append(s.caption)
         print(f"[{i}] {st.size} {st.n_solid:5d} blocks  {s.caption}")
+    if args.render:
+        from ..eval.render import contact_sheet
+
+        sheet = out / "contact_sheet.png"
+        contact_sheet(built, captions, cols=min(4, len(built))).save(sheet)
+        print(f"rendered {sheet}")
     print(f"wrote {args.n} builds to {out}")
     return 0
 
@@ -421,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--format", default="schem", choices=["schem", "litematic", "nbt", "all"])
     p.add_argument("--raw", action="store_true", help="skip the block-state fixup pass")
+    p.add_argument("--render", action="store_true", help="also write a PNG contact sheet")
     p.add_argument("--device", default=None)
     p.set_defaults(fn=cmd_sample)
 
@@ -445,6 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="outputs/demo")
     p.add_argument("--format", default="schem", choices=["schem", "litematic", "nbt", "all"])
+    p.add_argument("--render", action="store_true", help="also write a PNG contact sheet")
     p.set_defaults(fn=cmd_demo)
 
     args = ap.parse_args(argv)
